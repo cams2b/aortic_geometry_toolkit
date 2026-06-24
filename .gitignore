@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*__pycache__
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+*.swp
+
+# Pipeline outputs (do not commit results)
+output/
+results/
+aorta_phenotypes/
+*_aorta.json
+chunks/
+
+# imaging data
+*.dcm
+*.nii
+*.nii.gz
+*.png
+*.jpg
+*.jpeg
+*.tif
