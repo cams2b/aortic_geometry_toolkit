@@ -4,7 +4,7 @@ A pure-Python pipeline for extracting thoracic aorta geometric phenotypes from
 [TotalSegmentator](https://github.com/wasserth/TotalSegmentator) CT segmentations.
 It builds the aortic centerline, reconstructs a smoothed surface mesh, and computes
 per-region size, shape, curvature, and branch-angle measurements — using only
-standard, pip-installable scientific libraries (no VMTK, no C++ build).
+standard, pip-installable scientific libraries (no C++ build).
 
 > **📥 Input — segment your CT first.** This toolkit operates on
 > [TotalSegmentator](https://github.com/wasserth/TotalSegmentator) output; it does
@@ -31,7 +31,7 @@ The pipeline reads these label IDs from a TotalSegmentator v2 multi-label
 
 ## ⚙️ Installation
 
-All dependencies are standard PyPI packages — no conda, no C++ compilation, no VMTK:
+All dependencies are standard PyPI packages — no conda, no C++ compilation:
 
 ```bash
 pip install -r requirements.txt
@@ -58,7 +58,6 @@ Outputs (in `--output-dir`):
 
 - `PATIENT_001_aorta.json` — full result (phenotypes + centerline + mesh)
 - `PATIENT_001_aorta.xlsx` — flat phenotype row
-- `PATIENT_001_diameter_plot.png` — diameter vs. distance along the centerline
 - `PATIENT_001_diameter_profile.csv` — per-point profile (with `--diameter-profile`)
 
 ### With Separate Branch Masks (Optional)

@@ -24,3 +24,7 @@ chunks/
 *.jpg
 *.jpeg
 *.tif
+
+# Viewer runtime job artifacts
+aorta_viewer/_jobs/
+*aorta_viewer
