@@ -5,4 +5,4 @@ SimpleITK
 pandas
 openpyxl
 matplotlib
-trimesh   # optional: surface-mesh smoothing only; pipeline runs without it
+trimesh

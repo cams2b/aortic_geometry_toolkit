@@ -1,229 +1,94 @@
 # Aortic Geometry Toolkit
 
-A pure-Python pipeline for extracting thoracic aorta geometric phenotypes from
-[TotalSegmentator](https://github.com/wasserth/TotalSegmentator) CT segmentations.
-It builds the aortic centerline, reconstructs a smoothed surface mesh, and computes
-per-region size, shape, curvature, and branch-angle measurements — using only
-standard, pip-installable scientific libraries (no C++ build).
+📄 **Preprint:** [Aortic Geometric Atlas: Centile-Based Reference Charts and Pathological Signatures Across the Adult Lifespan](https://doi.org/10.64898/2026.06.25.26356450) (medRxiv)
 
-> **📥 Input — segment your CT first.** This toolkit operates on
-> [TotalSegmentator](https://github.com/wasserth/TotalSegmentator) output; it does
-> **not** segment the CT itself. Run TotalSegmentator on your CT volumes to produce
-> the multi-label NIfTI (`--ml`) *before* using this pipeline — see the
-> [TotalSegmentator documentation](https://github.com/wasserth/TotalSegmentator)
-> for how to install it and generate the segmentations.
+## 📰 News
 
-## 🏷️ TotalSegmentator Label IDs (v2)
+**December 2026 — AGT v2 released.** The toolkit is undergoing a version upgrade as part of
+the manuscript revision, and the v2 pipeline is now available in
+[`AGT/aorta_processor_v2.py`](AGT/aorta_processor_v2.py) (see [Using v2](#-using-v2)).
+**Some v2 methods do not fully align with the medRxiv preprint**, which describes v1, and
+v2 is **subject to further change**. v1 ([`AGT/aorta_processor.py`](AGT/aorta_processor.py))
+stays in the repository unchanged and reproduces the preprint.
 
-The pipeline reads these label IDs from a TotalSegmentator v2 multi-label
-(`--ml`) output:
+Main changes in v2:
 
-| Structure | Label ID |
-|-----------|----------|
-| Aorta | 52 |
-| Vertebrae T1 | 43 |
-| Vertebrae T12 | 32 |
-| Brachiocephalic trunk | 54 |
-| Subclavian artery right | 55 |
-| Subclavian artery left | 56 |
-| Common carotid artery right | 57 |
-| Common carotid artery left | 58 |
+- **Cross-section diameters.** Diameters are measured on planes perpendicular to the
+  centerline (double-oblique) at every centerline point, replacing the distance-transform
+  radius estimates. Each section gives its area, the diameter from area (circle of equal
+  area), the maximum Feret diameter (largest distance across) and the minimum Feret
+  (caliper) diameter (narrowest width). Sections cut off by the T12 crop or by the sampling
+  window are marked invalid and left out of the measurements.
+- **Ellipticity index** (maximum Feret / minimum caliper diameter; 1 = circular) replaces
+  eccentricity.
+- **Centerline end effects.** The mask is resampled to 1 mm isotropic voxels before
+  skeletonization, which removes the tilt of the sections near the root and T12 on
+  anisotropic scans.
+- **Removed phenotypes:** torsion, surface area, arch height and width, the radius-based
+  minimum / median / standard deviation of diameter, and maximum curvature.
+- **Quality-control flags** in every output row: incomplete aorta (cut by the scan edge or a
+  partial T12), T1 direction mismatch, missing region, invalid cross-sections, fraction of
+  the mask kept after cleaning, and the input voxel spacing.
 
-## ⚙️ Installation
-
-All dependencies are standard PyPI packages — no conda, no C++ compilation:
-
-```bash
-pip install -r requirements.txt
-```
-
-(`trimesh` is optional — it is used only for surface-mesh smoothing; the pipeline
-runs without it and logs a warning.)
-
-## 🚀 Quick Start
-
-### Single Subject
-
-```bash
-python AGT/aorta_processor.py \
-  --seg /path/to/totalseg_multilabel.nii.gz \
-  --pid PATIENT_001 \
-  --output-dir ./output
-```
-
-Branch landmarks (brachiocephalic trunk, left subclavian) are **auto-detected**
-from the multi-label segmentation — no separate branch masks needed.
-
-Outputs (in `--output-dir`):
-
-- `PATIENT_001_aorta.json` — full result (phenotypes + centerline + mesh)
-- `PATIENT_001_aorta.xlsx` — flat phenotype row
-- `PATIENT_001_diameter_profile.csv` — per-point profile (with `--diameter-profile`)
-
-### With Separate Branch Masks (Optional)
-
-```bash
-python AGT/aorta_processor.py \
-  --seg /path/to/totalseg.nii.gz \
-  --pid PATIENT_001 \
-  --branch-dir /path/to/aortic_branches/ \
-  --output-dir ./output
-```
-
-### Custom Inferior Crop Level
-
-```bash
-# Crop at T10 instead of T12
-python AGT/aorta_processor.py --seg seg.nii.gz --inferior-vertebra vertebrae_T10
-
-# No thoracic crop (full aorta)
-python AGT/aorta_processor.py --seg seg.nii.gz --no-crop
-```
-
-### Export Diameter Profile
-
-```bash
-python AGT/aorta_processor.py --seg seg.nii.gz --pid P001 --diameter-profile
-# Produces P001_diameter_profile.csv: per-point x,y,z,radius,diameter along the centerline
-```
-
-### Batch Processing
-
-`compute_phenotypes.py` runs the pipeline over a manifest in two modes — `process`
-(per-chunk, suited to a SLURM array) and `merge` (collate the chunk CSVs):
-
-```bash
-# Process one chunk of the manifest (e.g. one SLURM array task)
-python AGT/compute_phenotypes.py process \
-  --excel manifest.xlsx \
-  --output-dir ./results \
-  --chunk-id $SLURM_ARRAY_TASK_ID \
-  --n-chunks 100
-
-# Merge all chunk CSVs into the final table
-python AGT/compute_phenotypes.py merge --output-dir ./results
-```
-
-The manifest is an `.xlsx`/`.csv` with one row per scan and at least:
-
-| Column | Description |
-|--------|-------------|
-| `NIFTI_File` | Path to the TotalSegmentator multi-label NIfTI (**required**) |
-| `subject_id` | Subject identifier (used as `pid`; optional) |
-| `accession_number` | Scan/accession identifier (optional) |
-
-To restrict to a subset of rows (e.g. a particular scan type), pass a generic
-column filter — `--template-col COLUMN --template-values VAL1 VAL2 …` keeps only
-rows whose `COLUMN` value is one of those listed. Omit both to process every row.
-
-`merge` writes `aorta_phenotypes_all.{csv,xlsx}` plus an errors table.
-
-## 📐 Phenotypes Extracted
-
-### Per-Region (5 regions: overall, ascending, arch, descending arch, descending aorta)
-
-| Phenotype | Unit | Description |
-|-----------|------|-------------|
-| Centerline length | cm | Arc length along centerline |
-| Mean/Min/Max/Median diameter | cm | From distance-transform radius profile |
-| Diameter std | cm | Standard deviation of diameter along region |
-| Tortuosity | — | (arc length / chord length) − 1 |
-| Linear length | cm | Chord distance between endpoints |
-| Mean/Max curvature | 1/mm | Discrete Frenet-Serret |
-| Mean torsion | 1/mm | Discrete Frenet-Serret |
-| Cross-sectional area | cm² | Mean π·r² from radius profile |
-| Eccentricity | 0–1 | Cross-section elongation (0 = circle) |
-| Taper ratio | — | Proximal/distal diameter ratio |
-
-### Global
-
-| Phenotype | Unit | Description |
-|-----------|------|-------------|
-| Volume | cm³ | Voxel counting |
-| Surface area | cm² | Triangle mesh area |
-| Arch height | cm | Vertical z-extent of arch |
-| Arch width | cm | Distance between arch endpoints |
-| Brachiocephalic angle | deg | Branch take-off angle |
-| Left subclavian angle | deg | Branch take-off angle |
-| Left carotid angle | deg | Branch take-off angle |
-
-## 🫀 Aortic Region Definition
-
-### With Landmarks (Auto-detected or Provided)
-When the brachiocephalic trunk (label 54) and left subclavian artery (label 56)
-are present in the segmentation:
-- **Ascending aorta**: aortic root to brachiocephalic trunk origin
-- **Aortic arch**: brachiocephalic trunk to left subclavian artery
-- **Descending aorta**: left subclavian to T12 level
-
-### Geometric Fallback
-Without landmarks:
-- Apex = point of maximum z on the centerline
-- Arch = top 30% of the z-range
-- Ascending/descending split at the apex
-
-The `arch_definition_method` field in the output records which was used
-(`"landmark"` or `"geometric"`).
-
-## 🔧 How It Works
-
-| Step | Method |
-|------|--------|
-| Centerline | scikit-image 3D skeletonization + spline fitting |
-| Radius estimation | Distance transform at skeleton voxels (sub-voxel) |
-| Surface mesh | scikit-image `marching_cubes` + (optional) trimesh Taubin smoothing |
-| Curvature / torsion | Discrete Frenet-Serret via numpy gradients |
-| Arch definition | Anatomical landmarks (labels 54 / 56) with geometric fallback |
-| Branches | Auto-detected from the multi-label segmentation |
-
-## 🐍 API Usage
+## 🆕 Using v2
 
 ```python
 import SimpleITK as sitk
-from AGT.aorta_processor import AortaProcessor
+from AGT.aorta_processor_v2 import AortaProcessor
 
 seg = sitk.ReadImage("totalseg_multilabel.nii.gz")
+results = AortaProcessor(seg_image=seg, pid="PATIENT_001").run()
 
-processor = AortaProcessor(
-    seg_image=seg,
-    pid="PATIENT_001",
-    crop_to_thorax=True,
-    inferior_vertebra="vertebrae_T12",
-    n_centerline_points=200,
-    smooth_iterations=50,
-)
+print(results.ascending_aorta.diameter_max_cm)
+print(results.qc_incomplete_aorta)
+row = results.to_flat_dict()          # one flat row: <region>_<phenotype>, volume, angles, QC flags
+```
 
-results = processor.run()
+Regions are `overall`, `ascending_aorta`, `aortic_arch` and `descending_aorta`; each has:
 
-# Access measurements
-print(results.overall.centerline_length_cm)
-print(results.aortic_arch.mean_diameter_cm)
-print(results.ascending_aorta.taper_ratio)
-print(results.brachiocephalic_angle_deg)
-print(results.volume_cm3)
-print(results.surface_area_cm2)
-print(results.arch_definition_method)  # "landmark" or "geometric"
+| Phenotype | Unit | Description |
+|-----------|------|-------------|
+| `centerline_length_cm` | cm | Arc length along the centerline |
+| `linear_length_cm` | cm | Straight-line distance between the region's ends |
+| `tortuosity` | — | (arc length / straight-line length) − 1 |
+| `mean_curvature` | 1/mm | Discrete Frenet-Serret curvature |
+| `taper_ratio` | — | Mean diameter of the first 10% of valid sections / last 10% (not computed for the arch) |
+| `diameter_max_cm`, `diameter_mean_cm` | cm | Diameter from area (circle of equal area), max and mean over the region's sections |
+| `feret_diameter_max_cm`, `feret_diameter_mean_cm` | cm | Maximum Feret diameter (largest distance across each section), max and mean |
+| `caliper_diameter_max_cm`, `caliper_diameter_mean_cm` | cm | Minimum Feret (caliper) diameter (narrowest width of each section), max and mean |
+| `area_mean_cm2` | cm² | Mean cross-sectional area |
+| `ellipticity_mean`, `ellipticity_median`, `ellipticity_max` | — | Maximum Feret / minimum caliper diameter per section (1 = circular) |
+| `n_centerline_points`, `n_valid_sections` | — | Points in the region, and sections used in the measurements |
 
-# Export
-processor.export_json("output/patient_aorta.json")
-processor.export_excel("output/patient_aorta.xlsx")
-processor.export_diameter_profile_csv("output/patient_diameter_profile.csv")
+Whole aorta: `volume_cm3` and the brachiocephalic, left carotid and left subclavian take-off
+angles (`*_angle_deg`). Quality control: `qc_incomplete_aorta` (built from
+`qc_aorta_touches_scan_top`, `qc_aorta_touches_scan_bottom`, `qc_t12_crop_applied` and
+`qc_t12_partial`), `qc_t1_direction_mismatch`, `qc_region_missing`, `qc_invalid_sections` /
+`n_invalid_sections` / `invalid_max_mm_from_end`, `qc_mask_fraction_kept`, plus the input voxel
+spacing and an `errors` column. A value of −1 means "not computed".
+
+For v1, the version described in the preprint, see the [v1 README](docs/README_v1.md).
+
+## ⚙️ Installation
+
+```bash
+pip install -r requirements.txt
 ```
 
 ## 📁 Files
 
 ```
 AGT/                     — Core toolkit package
-  aorta_processor.py     — pipeline (all processing + phenotypes + CLI + API)
-  compute_phenotypes.py  — batch/SLURM driver (process + merge over a manifest)
-aging_charts/            — Aortic aging chart reference curves: centile / z-score lookup + plots
+  aorta_processor.py     — v1 pipeline, as in the preprint (all processing + phenotypes + CLI + API)
+  aorta_processor_v2.py  — v2 pipeline (manuscript revision; see News)
+  compute_phenotypes.py  — batch/SLURM driver for v1 (process + merge over a manifest)
+aging_charts/            — Aortic aging chart reference curves (v1): centile / z-score lookup + plots
+docs/README_v1.md        — README for v1
 requirements.txt       — Python dependencies
 LICENSE                — CC BY-NC 4.0
 ```
 
-The **[`aging_charts/`](aging_charts/)** subdirectory ships the aortic aging
-charts (age- and sex-specific GAMLSS centile references) with helpers to
-score a new measurement (→ centile / z-score) or plot the reference chart.
+The **[`aging_charts/`](aging_charts/)** were built with v1 (see the [v1 README](docs/README_v1.md)).
 
 ## 📄 License
 
@@ -246,3 +111,19 @@ This toolkit builds on the following resources:
   reference code for centile-chart modelling and plotting.
 - **[Population-specific brain charts](https://github.com/sunlianglong/Population-specific-brain-charts)**
   — valuable reference code for population-specific centile-chart construction and plotting.
+
+## 📚 Citation
+
+If you use this toolkit, please cite:
+
+```bibtex
+@article{beeche2026aortic,
+  title     = {Aortic Geometric Atlas: Centile-Based Reference Charts and Pathological Signatures Across the Adult Lifespan},
+  author    = {Beeche, Cameron A. and Tavolinejad, Hamed and Li, Zhirui and Fan, Zirui and Zhao, Bingxin and Wei, Heng and Steger, Leonard and Sharma, Rakesh and Ni, Luke and Zaman, Saif and Duda, Jeffrey and Gee, James and Verma, Anurag and Sagreiya, Hersh and Damrauer, Scott M. and Levin, Michael G. and Rader, Daniel and Goldberg, Ari and Chirinos, Julio A. and Witschey, Walter R. and {Penn Medicine Biobank}},
+  journal   = {medRxiv},
+  year      = {2026},
+  doi       = {10.64898/2026.06.25.26356450},
+  url       = {https://doi.org/10.64898/2026.06.25.26356450},
+  publisher = {Cold Spring Harbor Laboratory Press}
+}
+```
